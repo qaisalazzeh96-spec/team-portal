@@ -1,0 +1,103 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/db';
+import { products } from '@/db/schema';
+import { desc, eq } from 'drizzle-orm';
+import { getSession } from '@/lib/auth';
+
+export const runtime = 'edge';
+
+export async function GET(request: NextRequest) {
+  try {
+    const searchParams = request.nextUrl.searchParams;
+    const categoryId = searchParams.get('categoryId');
+    const activeOnly = searchParams.get('activeOnly') === 'true';
+
+    let allProducts;
+
+    if (categoryId) {
+      allProducts = await db
+        .select()
+        .from(products)
+        .where(eq(products.categoryId, parseInt(categoryId)))
+        .orderBy(desc(products.createdAt));
+    } else if (activeOnly) {
+      allProducts = await db
+        .select()
+        .from(products)
+        .where(eq(products.isActive, true))
+        .orderBy(desc(products.createdAt));
+    } else {
+      allProducts = await db
+        .select()
+        .from(products)
+        .orderBy(desc(products.createdAt));
+    }
+
+    return NextResponse.json({ products: allProducts });
+  } catch (error) {
+    console.error('Get products error:', error);
+    return NextResponse.json(
+      { error: 'Failed to fetch products' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const session = await getSession(request);
+    if (!session) {
+      return NextResponse.json(
+        { error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json();
+    const {
+      name,
+      slug,
+      categoryId,
+      description,
+      price,
+      imageUrl,
+      images,
+      sizes,
+      stockQuantity,
+      isActive,
+      isFeatured,
+    } = body;
+
+    if (!name || !price) {
+      return NextResponse.json(
+        { error: 'Name and price are required' },
+        { status: 400 }
+      );
+    }
+
+    const [newProduct] = await db
+      .insert(products)
+      .values({
+        name,
+        slug: slug || name.toLowerCase().replace(/\s+/g, '-'),
+        categoryId: categoryId || null,
+        description: description || null,
+        price,
+        imageUrl: imageUrl || null,
+        images: images || [],
+        sizes: sizes || [],
+        stockQuantity: stockQuantity || 0,
+        isActive: isActive !== undefined ? isActive : true,
+        isFeatured: isFeatured || false,
+      })
+      .returning();
+
+    return NextResponse.json({ product: newProduct }, { status: 201 });
+  } catch (error) {
+    console.error('Create product error:', error);
+    return NextResponse.json(
+      { error: 'Failed to create product' },
+      { status: 500 }
+    );
+  }
+}

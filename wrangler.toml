@@ -1,0 +1,64 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/db';
+import { faqs } from '@/db/schema';
+import { eq, asc } from 'drizzle-orm';
+import { getSession } from '@/lib/auth';
+
+export const runtime = 'edge';
+
+export async function GET() {
+  try {
+    const allFaqs = await db
+      .select()
+      .from(faqs)
+      .where(eq(faqs.isActive, true))
+      .orderBy(asc(faqs.displayOrder));
+
+    return NextResponse.json({ faqs: allFaqs });
+  } catch (error) {
+    console.error('Get FAQs error:', error);
+    return NextResponse.json(
+      { error: 'Failed to fetch FAQs' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const session = await getSession(request);
+    if (!session) {
+      return NextResponse.json(
+        { error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
+    const body = await request.json();
+    const { question, answer, displayOrder } = body;
+
+    if (!question || !answer) {
+      return NextResponse.json(
+        { error: 'Question and answer are required' },
+        { status: 400 }
+      );
+    }
+
+    const [faq] = await db
+      .insert(faqs)
+      .values({
+        question,
+        answer,
+        displayOrder: displayOrder || 0,
+      })
+      .returning();
+
+    return NextResponse.json({ faq }, { status: 201 });
+  } catch (error) {
+    console.error('Create FAQ error:', error);
+    return NextResponse.json(
+      { error: 'Failed to create FAQ' },
+      { status: 500 }
+    );
+  }
+}
